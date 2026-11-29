@@ -245,7 +245,7 @@ class CarState(CarStateBase, CarStateExt):
     if self.hud_object_tracker is not None:
       self.hud_object_tracker.update(cp_cam)
 
-    CarStateExt.update(self, ret, ret_sp, can_parsers)
+    CarStateExt.update_ext(self, ret, ret_sp, can_parsers)
 
     return ret, ret_sp
 
