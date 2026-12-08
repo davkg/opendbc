@@ -18,6 +18,10 @@
 #define HONDA_ALT_BRAKE_ADDR_CHECK(pt_bus)                                                                                              \
   {.msg = {{0x1BE, (pt_bus), 3, 50U, .max_counter = 3U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* BRAKE_MODULE */  \
 
+// Camera's ACC_CONTROL, for stock AEB on Bosch radarless w/ gas and brakes
+#define HONDA_RADARLESS_ACC_CONTROL_ADDR_CHECK                                                                                          \
+  {.msg = {{0x1C8, 2, 8, 50U, .max_counter = 3U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* ACC_CONTROL */  \
+
 #define HONDA_GAS_INTERCEPTOR_ADDR_CHECK \
   {.msg = {{0x201, 0, 6, 50U, .max_counter = 15U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
@@ -179,6 +183,15 @@ static void honda_rx_hook(const CANPacket_t *msg) {
 
     safety.honda_fwd_brake = honda_stock_aeb && (safety.honda_fwd_brake || (honda_stock_brake >= safety.honda_brake));
   }
+
+  // radarless: forward the camera's ACC_CONTROL once its AEB brakes at least as hard as openpilot, until AEB is over.
+  // Only AEB_ACCEL_COMMAND counts: in an FCW the camera can drop its ACC braking to 0, so openpilot has to keep control.
+  if (msg_matches(msg, 0x1C8U, 2U)) {
+    const int aeb_accel = to_signed(GET_BYTES_BE(msg, 4, 2) >> 4, 12);  // 0.005 m/s^2, ACCEL_COMMAND is 0.01
+    const bool honda_stock_aeb = aeb_accel < 0;
+    const uint32_t honda_stock_brake = honda_stock_aeb ? ((uint32_t)(-aeb_accel) / 2U) : 0U;
+    safety.honda_fwd_brake = honda_stock_aeb && (safety.honda_fwd_brake || (honda_stock_brake >= safety.honda_brake));
+  }
 }
 
 static bool honda_tx_hook(const CANPacket_t *msg) {
@@ -262,16 +275,21 @@ static bool honda_tx_hook(const CANPacket_t *msg) {
 
     const bool accel_violation = longitudinal_accel_checks(accel, HONDA_BOSCH_LONG_LIMITS);
 
-    // AEB: block all actuation
-    const bool aeb_status = GET_BIT(msg, 33U);
-    const bool aeb_prepare = GET_BIT(msg, 43U);
-    const bool aeb_braking = GET_BIT(msg, 47U);
+    // AEB: block all actuation. stock AEB messages are forwarded from the camera instead
+    const bool aeb_req = GET_BIT(msg, 29U);  // AEB_REQ_1
+    const bool aeb_req_2 = (msg->data[2] & 0x7U) != 0U;  // AEB_REQ_2
+    const bool aeb_accel = (GET_BYTES_BE(msg, 4, 2) >> 4) != 0U;  // AEB_ACCEL_COMMAND
+    const bool aeb_status = (msg->data[5] & 0xCU) != 0U;  // AEB_STATUS
+    const bool aeb_braking = GET_BIT(msg, 49U);  // AEB_BRAKING
+
     // 0x1C8 (ACC_CONTROL) is forwarded from the camera when disengaged
-    bool violation = accel_violation || aeb_status || aeb_prepare || aeb_braking || !safety.controls_allowed;
+    bool violation = accel_violation || aeb_req || aeb_req_2 || aeb_accel || aeb_status || aeb_braking ||
+                     safety.honda_fwd_brake || !safety.controls_allowed;
     if (violation) {
       tx = false;
     } else {
       safety.honda_acc_control_last_ts = safety_ts;
+      safety.honda_brake = (accel < 0) ? (uint32_t)(-accel) : 0U;
     }
   }
 
@@ -468,6 +486,17 @@ static safety_config honda_bosch_init(uint16_t param) {
     HONDA_ALT_BRAKE_ADDR_CHECK(0)
   };
 
+  static const RxCheck honda_radarless_long_rx_checks[] = {
+    HONDA_COMMON_RX_CHECKS(0)
+    HONDA_RADARLESS_ACC_CONTROL_ADDR_CHECK
+  };
+
+  static const RxCheck honda_radarless_long_alt_brake_rx_checks[] = {
+    HONDA_COMMON_RX_CHECKS(0)
+    HONDA_ALT_BRAKE_ADDR_CHECK(0)
+    HONDA_RADARLESS_ACC_CONTROL_ADDR_CHECK
+  };
+
   // Bosch has powertrain on bus 1, verified 0x1A6 does not exist
   static const RxCheck honda_bosch_pt1_rx_checks[] = {
     HONDA_COMMON_RX_CHECKS(1)
@@ -494,7 +523,13 @@ static safety_config honda_bosch_init(uint16_t param) {
   safety_setup.longitudinal_allowed_with_gas = GET_FLAG(safety_setup.current_safety_param_sp, HONDA_PARAM_SP_LONG_ACTIVE_WITH_GAS);
 
   safety_config ret;
-  if (safety_setup.honda_bosch_radarless || safety_setup.honda_bosch_canfd) {
+  if (safety_setup.honda_bosch_radarless && safety_setup.honda_bosch_long) {
+    if (safety_setup.honda_alt_brake_msg) {
+      SET_RX_CHECKS(honda_radarless_long_alt_brake_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(honda_radarless_long_rx_checks, ret);
+    }
+  } else if (safety_setup.honda_bosch_radarless || safety_setup.honda_bosch_canfd) {
     if (safety_setup.honda_alt_brake_msg) {
       SET_RX_CHECKS(honda_bosch_pt0_alt_brake_rx_checks, ret);
     } else {
@@ -537,7 +572,8 @@ static bool honda_bosch_fwd_hook(int bus_num, int addr) {
 
   if (safety_setup.honda_bosch_radarless && safety_setup.honda_bosch_long && (bus_num == 2)) {
     if (addr == 0x1C8) {
-      block_msg = safety.controls_allowed &&
+      // forwarded if stock AEB is active
+      block_msg = safety.controls_allowed && !safety.honda_fwd_brake &&
                   (safety_get_ts_elapsed(safety_ts, safety.honda_acc_control_last_ts) < HONDA_ACC_CONTROL_TIMEOUT);
     }
   }

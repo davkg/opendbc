@@ -592,15 +592,67 @@ class TestHondaBoschRadarlessLongSafety(common.LongitudinalAccelSafetyTest, Hond
     finally:
       self.safety.set_current_safety_param_sp(0)
 
+  def setUp(self):
+    super().setUp()
+    self.cam_packer = common.CANPackerSafety(self.DBC)  # own counter for the camera's ACC_CONTROL
+
+  def _cam_acc_msg(self, aeb_accel=0., **values):
+    return self.cam_packer.make_can_msg_safety("ACC_CONTROL", 2, {"AEB_ACCEL_COMMAND": aeb_accel, **values})
+
+  def _acc_control_fwd(self):
+    return self.safety.safety_fwd_hook(2, 0x1C8) == 0
+
   def test_block_aeb(self):
+    # openpilot can never send AEB, even if the camera is
+    aeb_signals = ({"AEB_REQ_1": 1}, {"AEB_REQ_2": 1}, {"AEB_REQ_2": 4}, {"AEB_STATUS": 1}, {"AEB_STATUS": 2}, {"AEB_BRAKING": 1},
+                   {"AEB_ACCEL_COMMAND": -0.005}, {"AEB_ACCEL_COMMAND": -5.88})
     for controls_allowed in [True, False]:
       self.safety.set_controls_allowed(controls_allowed)
-      for aeb_signals in ({"AEB_STATUS": 1}, {"AEB_PREPARE": 1}, {"AEB_BRAKING": 1}):
-        values = {"ACCEL_COMMAND": 0, **aeb_signals}
-        msg = self.packer.make_can_msg_safety("ACC_CONTROL", self.PT_BUS, values)
-        self.assertFalse(self._tx(msg), msg=aeb_signals)
+      for values in aeb_signals:
+        self.assertTrue(self._rx(self._cam_acc_msg(FCW_1=1, AEB_REQ_1=1, AEB_STATUS=2)))
+        msg = self.packer.make_can_msg_safety("ACC_CONTROL", self.PT_BUS, {"ACCEL_COMMAND": 0, **values})
+        self.assertFalse(self._tx(msg), msg=values)
       # radarless blocks openpilot's ACC_CONTROL entirely while disengaged
       self.assertEqual(controls_allowed, self._tx(self._accel_msg(0)))
+
+  def test_fcw_relay(self):
+    self.safety.set_timer(int(1e6))
+    for controls_allowed in [True, False]:
+      self.safety.set_controls_allowed(controls_allowed)
+      msg = self.packer.make_can_msg_safety("ACC_CONTROL", self.PT_BUS, {"ACCEL_COMMAND": -1, "FCW_1": 1, "FCW_2": 1})
+      self.assertEqual(controls_allowed, self._tx(msg))
+      # a stock FCW without AEB braking doesn't hand over to the camera
+      self.assertTrue(self._rx(self._cam_acc_msg(FCW_1=1, FCW_2=1, AEB_REQ_1=1, AEB_STATUS=2)))
+      self.assertEqual(not controls_allowed, self._acc_control_fwd())
+
+  def test_stock_aeb_fwd_latching(self):
+    self.safety.set_timer(int(1e6))
+    for op_accel in (self.MAX_ACCEL, 0., -1., self.MIN_ACCEL):
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._rx(self._cam_acc_msg()))
+      self.assertTrue(self._tx(self._accel_msg(op_accel)))
+      self.assertFalse(self._acc_control_fwd())
+
+      # the camera's ACC braking isn't AEB
+      self.assertTrue(self._rx(self._cam_acc_msg(ACCEL_COMMAND=-4., AEB_STATUS=1)))
+      self.assertFalse(self._acc_control_fwd())
+
+      # AEB ramps up, openpilot is in control until AEB brakes at least as hard
+      for aeb_accel in np.arange(-0.6, -5.9, -0.6):
+        self.assertTrue(self._rx(self._cam_acc_msg(aeb_accel)))
+        should_fwd = round(-aeb_accel, 2) >= -op_accel
+        self.assertEqual(should_fwd, self.safety.get_honda_fwd_brake(), (op_accel, aeb_accel))
+        self.assertEqual(should_fwd, self._acc_control_fwd())
+        self.assertEqual(not should_fwd, self._tx(self._accel_msg(op_accel)))
+
+      # latched until AEB is over
+      self.assertTrue(self._rx(self._cam_acc_msg(-0.01)))
+      self.assertTrue(self._acc_control_fwd())
+      self.assertFalse(self._tx(self._accel_msg(op_accel)))
+
+      self.assertTrue(self._rx(self._cam_acc_msg()))
+      self.assertTrue(self._tx(self._accel_msg(op_accel)))
+      self.assertFalse(self._acc_control_fwd())
 
   # Longitudinal doesn't need to send buttons
   def test_spam_cancel_safety_check(self):

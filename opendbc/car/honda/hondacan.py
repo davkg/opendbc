@@ -76,7 +76,7 @@ def create_brake_command(packer, CAN, apply_brake, pump_on, pcm_override, pcm_ca
   return packer.make_can_msg("BRAKE_COMMAND", CAN.pt, values)
 
 
-def create_acc_commands(packer, CAN, enabled, active, accel, gas, stopping_counter, CP):
+def create_acc_commands(packer, CAN, enabled, active, accel, gas, stopping_counter, CP, stock_acc_control):
   commands = []
   min_gas_accel = CarControllerParams.BOSCH_GAS_LOOKUP_BP[0]
 
@@ -97,6 +97,9 @@ def create_acc_commands(packer, CAN, enabled, active, accel, gas, stopping_count
     acc_control_values.update({
       "CONTROL_ON": enabled,
       "IDLESTOP_ALLOW": 1 if active else 0,
+      # relay the camera's FCW, panda forwards the camera's own message once AEB brakes
+      "FCW_1": stock_acc_control["FCW_1"],
+      "FCW_2": stock_acc_control["FCW_2"],
     })
   else:
     acc_control_values.update({

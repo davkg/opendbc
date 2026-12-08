@@ -234,7 +234,7 @@ class CarController(CarControllerBase, MadsCarController, GasInterceptorCarContr
           # For radarless, panda forwards stock gas/brake when disengaged, so only send when engaged
           if not (self.CP.flags & HondaFlags.BOSCH_RADARLESS) or CC.enabled:
             can_sends.extend(hondacan.create_acc_commands(self.packer, self.CAN, CC.enabled, CC.longActive, self.accel, self.gas,
-                                                          self.stopping_counter, self.CP))
+                                                          self.stopping_counter, self.CP, CS.stock_acc_control))
         else:
           apply_brake = np.clip(self.brake_last - wind_brake, 0.0, 1.0)
           apply_brake = int(np.clip(apply_brake * self.params.NIDEC_BRAKE_MAX, 0, self.params.NIDEC_BRAKE_MAX - 1))

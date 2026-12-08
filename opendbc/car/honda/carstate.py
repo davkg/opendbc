@@ -212,8 +212,11 @@ class CarState(CarStateBase, CarStateExt):
         ret.brakePressed = True
 
     if self.CP.flags & HondaFlags.BOSCH:
-      # TODO: find the radarless AEB_STATUS bit and make sure ACCEL_COMMAND is correct to enable AEB alerts
-      if not (self.CP.flags & HondaFlags.BOSCH_RADARLESS):
+      if self.CP.flags & HondaFlags.BOSCH_RADARLESS:
+        # panda forwards the camera's message during AEB, also while openpilot controls longitudinal
+        ret.stockAeb = cp_cam.vl["ACC_CONTROL"]["AEB_ACCEL_COMMAND"] < -1e-5
+        ret.stockFcw = cp_cam.vl["ACC_CONTROL"]["FCW_1"] != 0
+      else:
         ret.stockAeb = (not self.CP.openpilotLongitudinalControl) and bool(cp.vl["ACC_CONTROL"]["AEB_STATUS"] and cp.vl["ACC_CONTROL"]["ACCEL_COMMAND"] < -1e-5)
     else:
       ret.stockAeb = bool(cp_cam.vl["BRAKE_COMMAND"]["AEB_REQ_1"] and cp_cam.vl["BRAKE_COMMAND"]["COMPUTER_BRAKE"] > 1e-5)
@@ -221,6 +224,7 @@ class CarState(CarStateBase, CarStateExt):
     self.acc_hud = False
     self.lkas_hud = False
     self.camera_messages = {}
+    self.stock_acc_control = {}
     if not (self.CP.flags & HondaFlags.BOSCH):
       ret.stockFcw = cp_cam.vl["BRAKE_COMMAND"]["FCW"] != 0
       self.acc_hud = cp_cam.vl["ACC_HUD"]
@@ -230,6 +234,7 @@ class CarState(CarStateBase, CarStateExt):
       # needed to forward the camera's ACC_HUD verbatim while openpilot is disengaged
       self.acc_hud = cp_cam.vl["ACC_HUD"]
       self.camera_messages = cp_cam.vl["CAMERA_MESSAGES"]
+      self.stock_acc_control = cp_cam.vl["ACC_CONTROL"]
 
     if self.CP.flags & HondaFlags.HAS_BSM:
       # BSM messages are on B-CAN, requires a panda forwarding B-CAN messages to CAN 0

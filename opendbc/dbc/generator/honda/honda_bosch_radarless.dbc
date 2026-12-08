@@ -10,13 +10,14 @@ BO_ 456 ACC_CONTROL: 8 XXX
  SG_ IDLESTOP_ALLOW : 8|1@0+ (1,0) [0|1] "" XXX
  SG_ STANDSTILL : 9|1@0+ (1,0) [0|1] "" XXX
  SG_ CONTROL_ON : 10|1@0+ (1,0) [0|1] "" XXX
+ SG_ AEB_REQ_2 : 18|3@0+ (1,0) [0|7] "" XXX
  SG_ BOH : 23|1@0+ (1,0) [0|1] "" XXX
- SG_ AEB_STATUS : 33|1@1+ (1,0) [0|7] "" XXX
- SG_ AEB_BRAKING : 47|1@0+ (1,0) [0|1] "" XXX
- SG_ AEB_PREPARE : 43|1@0+ (1,0) [0|1] "" XXX
- SG_ FCW_1 : 24|1@1+ (1,0) [0|3] "" XXX
- SG_ FCW_2 : 54|1@0+ (1,0) [0|3] "" XXX
- SG_ FCW_3 : 29|1@0+ (1,0) [0|1] "" XXX
+ SG_ FCW_1 : 24|1@0+ (1,0) [0|1] "" XXX
+ SG_ AEB_REQ_1 : 29|1@0+ (1,0) [0|1] "" XXX
+ SG_ AEB_ACCEL_COMMAND : 39|12@0- (0.005,0) [0|0] "m/s^2" XXX
+ SG_ AEB_STATUS : 43|2@0+ (1,0) [0|3] "" XXX
+ SG_ AEB_BRAKING : 49|1@0+ (1,0) [0|1] "" XXX
+ SG_ FCW_2 : 54|1@0+ (1,0) [0|1] "" XXX
  SG_ CHECKSUM : 59|4@0+ (1,0) [0|15] "" XXX
  SG_ COUNTER : 61|2@0+ (1,0) [0|3] "" XXX
 
@@ -44,6 +45,12 @@ BO_ 114120020 LANE_PATH: 8 CAM
  SG_ PATH_OFFSET_2 m1 : 19|12@0- (1,0) [-2048|2047] "" XXX
  SG_ PATH_OFFSET_3 m1 : 39|12@0- (1,0) [-2048|2047] "" XXX
  SG_ PATH_OFFSET_4 m1 : 43|12@0- (1,0) [-2048|2047] "" XXX
+ SG_ CHECKSUM : 59|4@0+ (1,0) [0|15] "" XXX
+ SG_ COUNTER : 61|2@0+ (1,0) [0|3] "" XXX
+
+BO_ 215591627 CMBS_STATUS: 8 CAM
+ SG_ CMBS_STATE : 2|3@0+ (1,0) [0|7] "" XXX
+ SG_ AEB_1 : 26|3@0+ (1,0) [0|7] "" XXX
  SG_ CHECKSUM : 59|4@0+ (1,0) [0|15] "" XXX
  SG_ COUNTER : 61|2@0+ (1,0) [0|3] "" XXX
 
@@ -82,7 +89,12 @@ BO_ 254913108 LKAS_HUD_2: 8 ADAS
 
 CM_ SG_ 456 IDLESTOP_ALLOW "allows car to turn off engine at a standstill";
 CM_ SG_ 456 STANDSTILL "set to 1 when camera requests -4.0 m/s^2";
+CM_ SG_ 456 AEB_REQ_1 "set for duration of suspected AEB event, also without AEB braking";
+CM_ SG_ 456 AEB_REQ_2 "7 while AEB brakes, otherwise 0";
+CM_ SG_ 456 AEB_ACCEL_COMMAND "AEB decel, separate from ACC's ACCEL_COMMAND. Scale is inferred: ramps to -1176 (-0.6 g)";
+CM_ SG_ 456 AEB_STATUS "same values as Nidec. Can be aeb_braking without an AEB_ACCEL_COMMAND";
 CM_ SG_ 495 SPEED_LIMIT "Defaults to 0xFF if no speed limit found";
+CM_ SG_ 215591627 AEB_1 "1 while AEB brakes, 4 when the camera is faulted, otherwise 2";
 CM_ SG_ 114120023 MUX "1-10, 17-26, 33-42, 49-58 map to the same 10 objects for 5Hz frequency each";
 CM_ SG_ 114120023 IS_LEAD_CAR "1 when this track is the lead car; the lead, when present, is always track index 1";
 CM_ SG_ 114120023 LAT_DIST "positive = left of ego, 204.7 (max value) when inactive";
@@ -90,3 +102,5 @@ CM_ SG_ 114120023 ROTATION "0 straight, negative left, positive right. Range of 
 
 VAL_ 477 GEAR_MT 14 "reverse" 6 "6th" 5 "5th" 4 "4th" 3 "3rd" 2 "2nd" 1 "1st" 0 "Clutch";
 VAL_ 114120023 CAR_TYPE 7 "CAR" 6 "MOTORCYCLE" -7 "TRUCK" -1 "INACTIVE" 0 "UNKNOWN";
+VAL_ 456 AEB_STATUS 3 "aeb_prepare" 2 "aeb_ready" 1 "aeb_braking" 0 "no_aeb";
+VAL_ 215591627 CMBS_STATE 5 "aeb_braking" 4 "fcw" 3 "idle" 1 "fault";
