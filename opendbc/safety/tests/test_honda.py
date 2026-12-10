@@ -6,6 +6,7 @@ from collections.abc import Callable
 from opendbc.car.honda.values import HondaSafetyFlags
 from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.common as common
+from opendbc.can import CANParser
 from opendbc.car.structs import CarParams
 from opendbc.safety.tests.gas_interceptor_common import GasInterceptorSafetyTest
 
@@ -653,6 +654,41 @@ class TestHondaBoschRadarlessLongSafety(common.LongitudinalAccelSafetyTest, Hond
       self.assertTrue(self._rx(self._cam_acc_msg()))
       self.assertTrue(self._tx(self._accel_msg(op_accel)))
       self.assertFalse(self._acc_control_fwd())
+
+  # Camera's ACC_CONTROL (bus 2, 50 Hz) from the only real AEB on record, route 00000203--1f0d8bb041 seg 13 t=45.78-46.50 s
+  # (openpilot was disengaged). Request ramps -120/frame to -1176 over 26 frames, then clears.
+  ROUTE_203_AEB = [bytes.fromhex(h) for h in """
+    000100000000003f 0001000000000002 0001000000000011 0001000000000020 000100000000003f 00010721f884420f
+    00010721f104421d 00010721e984422d 00010721e204423b 00010721da84420f 00010721d304421d 00010721cb84422d
+    00010721c404423b 00010721bc84420f 00010721b6844214 00010721b6844223 00010721b6844232 00010721b6844205
+    00010721b6844214 0001c721b6844227 0001c721b6844236 0001c721b6844209 0001c721b6844218 0001c721b6844227
+    0001c721b6844236 0001c721b6844209 0001c721b6844218 0001c721b6844227 0001c721b6844236 0001c721b6844209
+    0001c721b6844218 0001c00100000023 0001c00100000032 0001c00100000005 0001c00100000014 0001c00100000023
+  """.split()]
+
+  def test_stock_aeb_fwd_route_203(self):
+    # the DBC decode carstate uses for stockAeb
+    parser = CANParser(self.DBC, [("ACC_CONTROL", 50)], 2)
+    aeb_accels = []
+    for i, dat in enumerate(self.ROUTE_203_AEB):
+      parser.update([(int(i * 2e7), [(0x1C8, dat, 2)])])
+      aeb_accels.append(round(parser.vl["ACC_CONTROL"]["AEB_ACCEL_COMMAND"], 3))
+    self.assertEqual(26, sum(a < 0 for a in aeb_accels))
+    self.assertEqual(-5.88, min(aeb_accels))
+
+    # safety's decode agrees: panda takes over once AEB brakes at least as hard as openpilot, latched until it clears
+    for op_accel in (self.MAX_ACCEL, 0., -1., self.MIN_ACCEL):
+      self.setUp()
+      self.safety.set_controls_allowed(True)
+      latched = False
+      for i, (dat, aeb_accel) in enumerate(zip(self.ROUTE_203_AEB, aeb_accels, strict=True)):
+        self.safety.set_timer(int(1e6) + i * 20000)
+        self.assertTrue(self._rx(libsafety_py.make_CANPacket(0x1C8, 2, dat)), i)  # real checksums and counters pass
+        latched = aeb_accel < 0 and (latched or aeb_accel <= op_accel)
+        self.assertEqual(latched, self.safety.get_honda_fwd_brake(), (op_accel, i))
+        self.assertEqual(not latched, self._tx(self._accel_msg(op_accel)), (op_accel, i))
+        self.assertEqual(latched, self._acc_control_fwd(), (op_accel, i))
+      self.assertFalse(latched)  # handed back to openpilot after AEB
 
   # Longitudinal doesn't need to send buttons
   def test_spam_cancel_safety_check(self):
