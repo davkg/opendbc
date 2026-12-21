@@ -35,6 +35,22 @@ class CarInterface(CarInterfaceBase):
       ACCEL_MAX_BP = [cruise_speed - 2., cruise_speed - .2]
       return CarControllerParams.NIDEC_ACCEL_MIN, np.interp(current_speed, ACCEL_MAX_BP, ACCEL_MAX_VALS)
 
+  # Civic 2022: the default feedforward (angle * v^2) assumes torque per m/s^2 is the same at every speed. Steady
+  # hands-off curves on 45 routes (2026-12) needed about the kf torque above 55 mph but 2-3x it at 25-30 mph and up
+  # to ~2x at 30-45 mph, the integrator making up the rest late. Boost below 55 mph, under the measured need.
+  CIVIC_2022_FF_BP = [0., 25 * CV.MPH_TO_MS, 35 * CV.MPH_TO_MS, 45 * CV.MPH_TO_MS, 55 * CV.MPH_TO_MS]
+  CIVIC_2022_FF_V = [2.0, 2.0, 1.25, 1.25, 1.0]
+
+  @staticmethod
+  def get_steer_feedforward_civic_2022(desired_angle, v_ego):
+    scale = np.interp(v_ego, CarInterface.CIVIC_2022_FF_BP, CarInterface.CIVIC_2022_FF_V)
+    return float(scale) * CarInterfaceBase.get_steer_feedforward_default(desired_angle, v_ego)
+
+  def get_steer_feedforward_function(self):
+    if self.CP.carFingerprint == CAR.HONDA_CIVIC_2022:
+      return self.get_steer_feedforward_civic_2022
+    return CarInterfaceBase.get_steer_feedforward_default
+
   @staticmethod
   def _get_params(ret: structs.CarParams, candidate, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
     ret.brand = "honda"
