@@ -126,7 +126,6 @@ class CarController(CarControllerBase, MadsCarController, GasInterceptorCarContr
     self.hud_object_author = hud_objects.HudObjectAuthor()
     self.lane_path_fitter = lane_path.LanePathFitter()
     self.dash_lane = lane_path.DashLane([lane_path.OFFSET_UNAVAILABLE] * lane_path.NUM_PTS, 0.0, False, False)
-    self.lane_tx_offsets = self.dash_lane.offsets
 
   def update(self, CC, CC_SP, CS, now_nanos):
     MadsCarController.update_mads(self, self.CP, CC, CC_SP)
@@ -284,11 +283,7 @@ class CarController(CarControllerBase, MadsCarController, GasInterceptorCarContr
       self.dash_lane = self.lane_path_fitter.update(self.model, CS.out.vEgo, lead_d)
       # Important: same mux for lane_path and hud_objects. Lane display freezes if muxes don't match.
       mux = lane_path.MUX_CYCLE[(self.frame // 2) % len(lane_path.MUX_CYCLE)]
-      # One sweep of the 10 path indices takes 10 sends (0.2 s): send all of it from one fit, so a fast move (the model
-      # handing the lane over in a lane change) can't leave the dash drawing the near and far path in different lanes.
-      if (mux - 1) % 16 == 0:
-        self.lane_tx_offsets = self.dash_lane.offsets
-      can_sends.append(lane_path.create_lane_path(self.packer, self.CAN.lkas, self.lane_tx_offsets, mux))
+      can_sends.append(lane_path.create_lane_path(self.packer, self.CAN.lkas, self.dash_lane.offsets, mux))
 
       tracks = CS.hud_object_tracker.snapshot()
       if self.CP.openpilotLongitudinalControl:
