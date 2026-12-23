@@ -115,7 +115,7 @@ legend = ["LAT_ACCEL_FACTOR", "MAX_LAT_ACCEL_MEASURED", "FRICTION"]
 "MOCK" = [10.0, 10, 0.0]
 
 # Manually checked
-"HONDA_CIVIC_2022" = [2.5, 1.2, 0.15]
+"HONDA_CIVIC_2022" = [3.125, 1.2, 0.12]  # 2.5 / 0.15 at STEER_MAX 4096, rescaled to 5120
 "HONDA_HRV_3G" = [2.5, 1.2, 0.2]
 
 # port extensions
