@@ -706,6 +706,7 @@ class TestHondaBoschRadarlessLongSafety(common.LongitudinalAccelSafetyTest, Hond
     # OP not transmitting either -> both stock messages forward
     self.safety.set_controls_allowed(True)
     self.safety.set_timer(int(1e6))  # last tx (init=0) is long stale
+    self._tx(self._send_steer_msg(0))  # any message updates the safety time
     self.FWD_BLACKLISTED_ADDRS = {2: cam_fwd}
     super().test_fwd_hook()
 
@@ -725,9 +726,11 @@ class TestHondaBoschRadarlessLongSafety(common.LongitudinalAccelSafetyTest, Hond
     # each stock message resumes forwarding after its own timeout
     self.safety.set_controls_allowed(True)
     self.safety.set_timer(int(1e6) + 60000)  # ACC_CONTROL timed out, SCM_BUTTONS not yet
+    self._tx(self._send_steer_msg(0))
     self.FWD_BLACKLISTED_ADDRS = {2: cam_fwd, **scm}
     super().test_fwd_hook()
     self.safety.set_timer(int(1e6) + 120000)
+    self._tx(self._send_steer_msg(0))
     self.FWD_BLACKLISTED_ADDRS = {2: cam_fwd}
     super().test_fwd_hook()
 
