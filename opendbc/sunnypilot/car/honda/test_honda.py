@@ -88,6 +88,22 @@ class TestHondaTorqueLateral(unittest.TestCase):
     self.assertAlmostEqual(sent[-1], 0.3, places=3)
     self.assertAlmostEqual(CC.reported_torque, 0.3, places=3)
 
+  def _ramp(self, gain, v_ego):
+    """Limiter output for a full-torque step, with the gain table learned to one value."""
+    _, CC = self._controller(CAR.HONDA_CIVIC_2022)
+    CC.lat_model.gains = [gain] * len(CC.lat_model.gains)
+    out = [0.0]
+    for _ in range(100):
+      out.append(CC.lat_model.limit(1.0, out[-1], v_ego))
+    return out
+
+  def test_high_learned_gain_does_not_tighten_limits(self):
+    self.assertEqual(self._ramp(6.4, 27.0), self._ramp(3.125, 27.0))
+    self.assertGreater(self._ramp(6.4, 27.0)[-1], 0.95)
+
+  def test_low_learned_gain_still_sets_limits(self):
+    self.assertGreater(self._ramp(1.4, 9.0)[10], 2 * self._ramp(3.125, 9.0)[10])
+
   def test_no_windup_while_eps_inactive(self):
     _, CC = self._controller(CAR.HONDA_CIVIC_2022)
     sent = self._run(CC, 1.0, False, 100)

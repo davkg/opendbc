@@ -1,7 +1,7 @@
 """
 Runs mvl-boston's HondaLateralModel (opendbc/car/honda/lateral_model.py, copied unmodified from sp-steer 1c8c47d02)
 for the Civic 2022 on torque control. It learns this car's lateral accel per unit torque by speed, swaps that into the
-feedforward, and replaces the STEER_DELTA rate limit with a lateral jerk limit.
+feedforward, and replaces the STEER_DELTA rate limit with a lateral jerk limit (loosened below, TorqueLateralModel).
 """
 import numpy as np
 
@@ -36,6 +36,21 @@ class LateralModelStore:
       self.params.put(self.KEY, values)
 
 
+class TorqueLateralModel(HondaLateralModel):
+  """The jerk and accel limits divide by the learned gain, so a gain learned above latAccelFactor (6.4 against 3.125 at
+  60 mph) slows the torque ramp and caps the torque at about half, too little to recover from a bump mid-curve. Limit
+  with latAccelFactor there; the feedforward keeps the learned gain."""
+  def _limit_gain(self, v_ego):
+    return min(self.gain(v_ego), self.lat_accel_factor)
+
+  # only limit() uses these two
+  def lat_accel_from_torque(self, torque, v_ego):
+    return self._limit_gain(v_ego) * float(torque)
+
+  def torque_from_lat_accel(self, lat_accel, v_ego):
+    return float(lat_accel) / self._limit_gain(v_ego)
+
+
 class TorqueLateralCarController:
   frame: int
   last_torque: float
@@ -45,7 +60,7 @@ class TorqueLateralCarController:
     self.reported_torque = 0.0
     if CP.carFingerprint == CAR.HONDA_CIVIC_2022 and CP.lateralTuning.which() == 'torque':
       self.lat_model_store = LateralModelStore()
-      self.lat_model = HondaLateralModel(CP.lateralTuning.torque.latAccelFactor, self.lat_model_store.load().get)
+      self.lat_model = TorqueLateralModel(CP.lateralTuning.torque.latAccelFactor, self.lat_model_store.load().get)
 
   def update_torque_lateral(self, CC, CS) -> float:
     """Returns the torque to send. Also sets last_torque (what the EPS acted on) and reported_torque
